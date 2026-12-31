@@ -5,12 +5,12 @@ import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { askModel, askModelStream, cleanHistory, cleanMessages, DEFAULT_SYSTEM_PROMPT } from './ai.mjs';
+
+export { DEFAULT_SYSTEM_PROMPT, MAX_HISTORY, askModel, askModelStream, buildPayload, cleanHistory, cleanMessages } from './ai.mjs';
 
 const rootDir = dirname(fileURLToPath(import.meta.url));
 const publicDir = join(rootDir, 'public');
-
-export const DEFAULT_SYSTEM_PROMPT = 'You are a friendly personal helper. Give clear and short answers.';
-export const MAX_HISTORY = 20;
 const MAX_BODY_BYTES = 100_000;
 
 const contentTypes = {
@@ -61,20 +61,6 @@ export function readConfig(env = process.env) {
     model: env.AI_MODEL || 'gpt-4o-mini',
     systemPrompt: env.SYSTEM_PROMPT || DEFAULT_SYSTEM_PROMPT,
   };
-}
-
-export function cleanMessages(messages) {
-  if (!Array.isArray(messages)) {
-    return [];
-  }
-  return messages
-    .filter((item) => item && (item.role === 'user' || item.role === 'assistant'))
-    .filter((item) => typeof item.content === 'string' && item.content.trim() !== '')
-    .map((item) => ({ role: item.role, content: item.content.trim() }));
-}
-
-export function cleanHistory(messages) {
-  return cleanMessages(messages).slice(-MAX_HISTORY);
 }
 
 export function validChatId(id) {
@@ -153,40 +139,21 @@ export function createChatStore(dataDir) {
   };
 }
 
-export function buildPayload(messages, config) {
-  const system = String(config.systemPrompt || '').trim();
-  const history = cleanHistory(messages);
-  const list = system ? [{ role: 'system', content: system }, ...history] : history;
-  return { model: config.model, messages: list };
-}
-
-export async function askModel(messages, config, fetchImpl = fetch) {
-  if (!config.apiKey) {
-    const error = new Error('No API key. Set AI_API_KEY in your .env file.');
-    error.status = 503;
-    throw error;
+async function saveTurn(store, body, messages, reply) {
+  const now = new Date().toISOString();
+  let chat = typeof body?.chatId === 'string' ? await store.get(body.chatId) : null;
+  if (!chat) {
+    chat = {
+      id: newChatId(),
+      title: makeTitle(messages.find((item) => item.role === 'user')?.content),
+      createdAt: now,
+      messages: [],
+    };
   }
-  const response = await fetchImpl(`${config.baseUrl}/chat/completions`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${config.apiKey}`,
-    },
-    body: JSON.stringify(buildPayload(messages, config)),
-  });
-  if (!response.ok) {
-    const error = new Error(`The AI service returned status ${response.status}.`);
-    error.status = 502;
-    throw error;
-  }
-  const data = await response.json();
-  const reply = String(data?.choices?.[0]?.message?.content ?? '').trim();
-  if (!reply) {
-    const error = new Error('The AI service sent an empty reply.');
-    error.status = 502;
-    throw error;
-  }
-  return reply;
+  chat.messages = [...cleanMessages(body.messages), { role: 'assistant', content: reply }];
+  chat.updatedAt = now;
+  await store.save(chat);
+  return chat;
 }
 
 function sendJson(res, status, body) {
@@ -257,7 +224,7 @@ export function createAppServer({
         return sendJson(res, 500, { error: 'Could not read the chat.' });
       }
     }
-    if (req.method === 'POST' && url.pathname === '/api/chat') {
+    if (req.method === 'POST' && (url.pathname === '/api/chat' || url.pathname === '/api/chat/stream')) {
       let body;
       try {
         body = JSON.parse(await readBody(req));
@@ -268,30 +235,48 @@ export function createAppServer({
       if (messages.length === 0 || messages[messages.length - 1].role !== 'user') {
         return sendJson(res, 400, { error: 'Send a message first.' });
       }
-      let reply;
-      try {
-        reply = await askModel(messages, config, fetchImpl);
-      } catch (error) {
-        return sendJson(res, error.status || 500, { error: error.message || 'Something went wrong.' });
-      }
-      try {
-        const now = new Date().toISOString();
-        let chat = typeof body?.chatId === 'string' ? await store.get(body.chatId) : null;
-        if (!chat) {
-          chat = {
-            id: newChatId(),
-            title: makeTitle(messages.find((item) => item.role === 'user')?.content),
-            createdAt: now,
-            messages: [],
-          };
+      if (url.pathname === '/api/chat') {
+        let reply;
+        try {
+          reply = await askModel(messages, config, fetchImpl);
+        } catch (error) {
+          return sendJson(res, error.status || 500, { error: error.message || 'Something went wrong.' });
         }
-        chat.messages = [...cleanMessages(body.messages), { role: 'assistant', content: reply }];
-        chat.updatedAt = now;
-        await store.save(chat);
-        return sendJson(res, 200, { reply, chatId: chat.id, title: chat.title });
-      } catch {
-        return sendJson(res, 500, { error: 'Could not save the chat.' });
+        try {
+          const chat = await saveTurn(store, body, messages, reply);
+          return sendJson(res, 200, { reply, chatId: chat.id, title: chat.title });
+        } catch {
+          return sendJson(res, 500, { error: 'Could not save the chat.' });
+        }
       }
+      // Stream the reply to the page as one JSON object per line.
+      let started = false;
+      const send = (obj) => {
+        if (!started) {
+          started = true;
+          res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-cache' });
+        }
+        res.write(`${JSON.stringify(obj)}\n`);
+      };
+      try {
+        const reply = await askModelStream(messages, config, fetchImpl, (delta) => send({ delta }));
+        let chat;
+        try {
+          chat = await saveTurn(store, body, messages, reply);
+        } catch {
+          send({ error: 'Could not save the chat.' });
+          res.end();
+          return;
+        }
+        send({ done: true, reply, chatId: chat.id, title: chat.title });
+      } catch (error) {
+        if (!started) {
+          return sendJson(res, error.status || 500, { error: error.message || 'Something went wrong.' });
+        }
+        send({ error: error.message || 'Something went wrong.' });
+      }
+      res.end();
+      return;
     }
     sendJson(res, 404, { error: 'Not found.' });
   });
