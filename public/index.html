@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Personal chat</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main class="chat">
+    <header class="chat-head">
+      <h1>Personal chat</h1>
+      <button id="clear" type="button" class="clear">New chat</button>
+    </header>
+    <section id="messages" class="messages" aria-live="polite">
+      <p class="hint" id="hint">Ask me anything.</p>
+    </section>
+    <form id="form" class="composer">
+      <label class="sr-only" for="input">Your message</label>
+      <textarea id="input" rows="1" placeholder="Write a message..."></textarea>
+      <button id="send" type="submit">Send</button>
+    </form>
+    <p id="error" class="error" role="alert"></p>
+  </main>
+  <script src="/app.js" type="module"></script>
+</body>
+</html>
