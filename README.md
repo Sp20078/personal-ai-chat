@@ -28,6 +28,8 @@ The server reads `.env` by itself. The key stays on the server and never goes to
 
 Write a message and press Enter, or press Send. The bot answers with your past messages as context. The answer shows as it is written, word by word.
 
+Replies show simple Markdown: headings, lists, code blocks, inline code, bold and italic text. Other text shows as written. HTML in a reply is shown as text, not as page markup.
+
 While the answer comes in, a Stop button shows next to Send. Press Stop to cancel the reply. The server stops the AI call, the chat is not saved, and your message goes back to the input box.
 
 The left panel lists your saved chats, the newest first. Click a chat to open it. Press "New chat" to start a new one. The page opens your newest chat when you load it, so a refresh does not lose your talk.
@@ -64,8 +66,8 @@ The server calls any service with an OpenAI-compatible chat API. Set these value
 - `server.mjs`: the HTTP server and the routes.
 - `store.mjs`: the chat file store.
 - `ai.mjs`: the calls to the AI service, with and without streaming.
-- `public/index.html`, `public/app.js`, `public/style.css`: the chat page and the saved chat panel.
-- `test/server.test.mjs`, `test/chats.test.mjs`, `test/stream.test.mjs`, `test/stop.test.mjs`: tests with a fake AI service. They need no key.
+- `public/index.html`, `public/app.js`, `public/markdown.js`, `public/style.css`: the chat page, the saved chat panel and the Markdown renderer.
+- `test/server.test.mjs`, `test/chats.test.mjs`, `test/stream.test.mjs`, `test/stop.test.mjs`, `test/markdown.test.mjs`: tests with a fake AI service. They need no key.
 
 ## Test
 
