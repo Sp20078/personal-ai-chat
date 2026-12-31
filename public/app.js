@@ -2,6 +2,7 @@ const messagesEl = document.querySelector('#messages');
 const formEl = document.querySelector('#form');
 const inputEl = document.querySelector('#input');
 const sendEl = document.querySelector('#send');
+const stopEl = document.querySelector('#stop');
 const errorEl = document.querySelector('#error');
 const chatListEl = document.querySelector('#chat-list');
 const chatEmptyEl = document.querySelector('#chat-empty');
@@ -11,6 +12,7 @@ let history = [];
 let chatId = null;
 let chats = [];
 let busy = false;
+let controller = null;
 
 function addBubble(role, text) {
   messagesEl.querySelector('.hint')?.remove();
@@ -104,6 +106,8 @@ function startNewChat() {
 async function send(text) {
   busy = true;
   sendEl.disabled = true;
+  stopEl.hidden = false;
+  controller = new AbortController();
   errorEl.textContent = '';
   history.push({ role: 'user', content: text });
   addBubble('user', text);
@@ -114,6 +118,7 @@ async function send(text) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ messages: history, chatId }),
+      signal: controller.signal,
     });
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
@@ -163,13 +168,29 @@ async function send(text) {
   } catch (error) {
     pending.remove();
     history.pop();
-    errorEl.textContent = error.message;
+    if (controller.signal.aborted) {
+      if (!inputEl.value.trim()) {
+        inputEl.value = text;
+        autoSize();
+      }
+      errorEl.textContent = 'Reply stopped.';
+    } else {
+      errorEl.textContent = error.message;
+    }
   } finally {
     busy = false;
+    controller = null;
     sendEl.disabled = false;
+    stopEl.hidden = true;
     inputEl.focus();
   }
 }
+
+stopEl.addEventListener('click', () => {
+  if (controller) {
+    controller.abort();
+  }
+});
 
 formEl.addEventListener('submit', (event) => {
   event.preventDefault();
