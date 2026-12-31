@@ -108,6 +108,9 @@ test('the server serves the page, the script and the styles', async (t) => {
   const script = await fetch(`${base}/app.js`);
   assert.equal(script.status, 200);
   assert.match(script.headers.get('content-type'), /javascript/);
+  const md = await fetch(`${base}/markdown.js`);
+  assert.equal(md.status, 200);
+  assert.match(md.headers.get('content-type'), /javascript/);
   const css = await fetch(`${base}/style.css`);
   assert.equal(css.status, 200);
   assert.match(css.headers.get('content-type'), /text\/css/);
