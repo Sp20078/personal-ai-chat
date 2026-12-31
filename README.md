@@ -28,11 +28,15 @@ The server reads `.env` by itself. The key stays on the server and never goes to
 
 Write a message and press Enter, or press Send. The bot answers with your past messages as context. The answer shows as it is written, word by word.
 
+While the answer comes in, a Stop button shows next to Send. Press Stop to cancel the reply. The server stops the AI call, the chat is not saved, and your message goes back to the input box.
+
 The left panel lists your saved chats, the newest first. Click a chat to open it. Press "New chat" to start a new one. The page opens your newest chat when you load it, so a refresh does not lose your talk.
 
 ## Streaming
 
 The page calls `POST /api/chat/stream`. The server asks the AI service for a stream (`stream: true`) and sends each piece to the page as one JSON line, like `{"delta":"Hi"}`. The last line is `{"done":true,"reply":"...","chatId":"..."}` with the full answer and the chat id. If the service does not stream, the server sends the whole answer as one piece. If the connection drops in the middle, the page shows an error and the chat is not saved.
+
+The page stops a reply by closing the connection (Stop button). The server sees the closed connection, stops the AI call with an `AbortController`, and saves nothing for that turn. An old chat keeps its last saved state.
 
 `POST /api/chat` still works. It waits for the full answer and sends it as one JSON object.
 
@@ -57,10 +61,11 @@ The server calls any service with an OpenAI-compatible chat API. Set these value
 
 ## Files
 
-- `server.mjs`: the HTTP server and the chat file store.
+- `server.mjs`: the HTTP server and the routes.
+- `store.mjs`: the chat file store.
 - `ai.mjs`: the calls to the AI service, with and without streaming.
 - `public/index.html`, `public/app.js`, `public/style.css`: the chat page and the saved chat panel.
-- `test/server.test.mjs`, `test/chats.test.mjs`, `test/stream.test.mjs`: tests with a fake AI service. They need no key.
+- `test/server.test.mjs`, `test/chats.test.mjs`, `test/stream.test.mjs`, `test/stop.test.mjs`: tests with a fake AI service. They need no key.
 
 ## Test
 
