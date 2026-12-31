@@ -1,8 +1,9 @@
 #!/usr/bin/env node
+import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { dirname, extname, join } from 'node:path';
+import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const rootDir = dirname(fileURLToPath(import.meta.url));
@@ -62,15 +63,94 @@ export function readConfig(env = process.env) {
   };
 }
 
-export function cleanHistory(messages) {
+export function cleanMessages(messages) {
   if (!Array.isArray(messages)) {
     return [];
   }
   return messages
     .filter((item) => item && (item.role === 'user' || item.role === 'assistant'))
     .filter((item) => typeof item.content === 'string' && item.content.trim() !== '')
-    .map((item) => ({ role: item.role, content: item.content.trim() }))
-    .slice(-MAX_HISTORY);
+    .map((item) => ({ role: item.role, content: item.content.trim() }));
+}
+
+export function cleanHistory(messages) {
+  return cleanMessages(messages).slice(-MAX_HISTORY);
+}
+
+export function validChatId(id) {
+  return typeof id === 'string' && /^[a-z0-9-]{6,64}$/.test(id);
+}
+
+export function newChatId() {
+  return `c-${Date.now().toString(36)}-${randomBytes(4).toString('hex')}`;
+}
+
+export function makeTitle(text) {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim();
+  return clean.slice(0, 40) || 'New chat';
+}
+
+export function createChatStore(dataDir) {
+  const dir = join(resolve(dataDir), 'chats');
+  const fileFor = (id) => join(dir, `${id}.json`);
+  return {
+    dir,
+    async list() {
+      let names;
+      try {
+        names = await readdir(dir);
+      } catch (error) {
+        if (error.code === 'ENOENT') {
+          return [];
+        }
+        throw error;
+      }
+      const chats = [];
+      for (const name of names) {
+        if (!name.endsWith('.json')) {
+          continue;
+        }
+        try {
+          const chat = JSON.parse(await readFile(join(dir, name), 'utf8'));
+          if (validChatId(chat.id) && Array.isArray(chat.messages)) {
+            chats.push(chat);
+          }
+        } catch {
+          // Skip files that are not valid chats.
+        }
+      }
+      return chats
+        .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
+        .map((chat) => ({
+          id: chat.id,
+          title: chat.title || 'New chat',
+          updatedAt: chat.updatedAt,
+          count: chat.messages.length,
+        }));
+    },
+    async get(id) {
+      if (!validChatId(id)) {
+        return null;
+      }
+      try {
+        return JSON.parse(await readFile(fileFor(id), 'utf8'));
+      } catch (error) {
+        if (error.code === 'ENOENT') {
+          return null;
+        }
+        throw error;
+      }
+    },
+    async save(chat) {
+      if (!validChatId(chat.id)) {
+        throw new Error('Bad chat id.');
+      }
+      await mkdir(dir, { recursive: true });
+      const file = fileFor(chat.id);
+      await writeFile(`${file}.tmp`, JSON.stringify(chat, null, 2));
+      await rename(`${file}.tmp`, file);
+    },
+  };
 }
 
 export function buildPayload(messages, config) {
@@ -139,7 +219,11 @@ async function serveFile(res, name) {
   }
 }
 
-export function createAppServer({ config, fetchImpl = fetch } = {}) {
+export function createAppServer({
+  config,
+  fetchImpl = fetch,
+  store = createChatStore(process.env.CHAT_DATA_DIR || join(rootDir, 'data')),
+} = {}) {
   return createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     if (req.method === 'GET' && url.pathname === '/') {
@@ -147,6 +231,31 @@ export function createAppServer({ config, fetchImpl = fetch } = {}) {
     }
     if (req.method === 'GET' && ['/app.js', '/style.css'].includes(url.pathname)) {
       return serveFile(res, url.pathname.slice(1));
+    }
+    if (req.method === 'GET' && url.pathname === '/api/chats') {
+      try {
+        return sendJson(res, 200, { chats: await store.list() });
+      } catch {
+        return sendJson(res, 500, { error: 'Could not read chats.' });
+      }
+    }
+    const chatMatch = url.pathname.match(/^\/api\/chats\/([^/]+)$/);
+    if (req.method === 'GET' && chatMatch) {
+      let id = '';
+      try {
+        id = decodeURIComponent(chatMatch[1]);
+      } catch {
+        return sendJson(res, 400, { error: 'Bad chat id.' });
+      }
+      try {
+        const chat = await store.get(id);
+        if (!chat) {
+          return sendJson(res, 404, { error: 'Chat not found.' });
+        }
+        return sendJson(res, 200, { chat });
+      } catch {
+        return sendJson(res, 500, { error: 'Could not read the chat.' });
+      }
     }
     if (req.method === 'POST' && url.pathname === '/api/chat') {
       let body;
@@ -159,11 +268,29 @@ export function createAppServer({ config, fetchImpl = fetch } = {}) {
       if (messages.length === 0 || messages[messages.length - 1].role !== 'user') {
         return sendJson(res, 400, { error: 'Send a message first.' });
       }
+      let reply;
       try {
-        const reply = await askModel(messages, config, fetchImpl);
-        return sendJson(res, 200, { reply });
+        reply = await askModel(messages, config, fetchImpl);
       } catch (error) {
         return sendJson(res, error.status || 500, { error: error.message || 'Something went wrong.' });
+      }
+      try {
+        const now = new Date().toISOString();
+        let chat = typeof body?.chatId === 'string' ? await store.get(body.chatId) : null;
+        if (!chat) {
+          chat = {
+            id: newChatId(),
+            title: makeTitle(messages.find((item) => item.role === 'user')?.content),
+            createdAt: now,
+            messages: [],
+          };
+        }
+        chat.messages = [...cleanMessages(body.messages), { role: 'assistant', content: reply }];
+        chat.updatedAt = now;
+        await store.save(chat);
+        return sendJson(res, 200, { reply, chatId: chat.id, title: chat.title });
+      } catch {
+        return sendJson(res, 500, { error: 'Could not save the chat.' });
       }
     }
     sendJson(res, 404, { error: 'Not found.' });
