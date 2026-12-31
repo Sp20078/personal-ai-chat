@@ -110,20 +110,54 @@ async function send(text) {
   const pending = addBubble('assistant pending', 'Thinking...');
 
   try {
-    const res = await fetch('/api/chat', {
+    const res = await fetch('/api/chat/stream', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ messages: history, chatId }),
     });
-    const data = await res.json().catch(() => ({}));
     if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
       throw new Error(data.error || `Request failed with status ${res.status}.`);
     }
     pending.classList.remove('pending');
-    pending.textContent = data.reply;
-    history.push({ role: 'assistant', content: data.reply });
-    if (data.chatId) {
-      chatId = data.chatId;
+    pending.textContent = '';
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let shown = '';
+    let final = null;
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) {
+        break;
+      }
+      buffer += decoder.decode(value, { stream: true });
+      let at;
+      while ((at = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, at).trim();
+        buffer = buffer.slice(at + 1);
+        if (!line) {
+          continue;
+        }
+        const msg = JSON.parse(line);
+        if (msg.delta) {
+          shown += msg.delta;
+          pending.textContent = shown;
+          messagesEl.scrollTop = messagesEl.scrollHeight;
+        } else if (msg.error) {
+          throw new Error(msg.error);
+        } else if (msg.done) {
+          final = msg;
+        }
+      }
+    }
+    if (!final) {
+      throw new Error('The reply stopped early.');
+    }
+    pending.textContent = final.reply;
+    history.push({ role: 'assistant', content: final.reply });
+    if (final.chatId) {
+      chatId = final.chatId;
     }
     await refreshChats();
   } catch (error) {
