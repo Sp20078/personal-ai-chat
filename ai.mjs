@@ -22,7 +22,7 @@ export function buildPayload(messages, config) {
   return { model: config.model, messages: list };
 }
 
-function chatRequest(messages, config, fetchImpl, stream) {
+function chatRequest(messages, config, fetchImpl, stream, signal) {
   if (!config.apiKey) {
     const error = new Error('No API key. Set AI_API_KEY in your .env file.');
     error.status = 503;
@@ -36,6 +36,7 @@ function chatRequest(messages, config, fetchImpl, stream) {
       Authorization: `Bearer ${config.apiKey}`,
     },
     body: JSON.stringify(payload),
+    ...(signal ? { signal } : {}),
   }).then((response) => {
     if (!response.ok) {
       const error = new Error(`The AI service returned status ${response.status}.`);
@@ -58,8 +59,8 @@ export async function askModel(messages, config, fetchImpl = fetch) {
   return reply;
 }
 
-export async function askModelStream(messages, config, fetchImpl = fetch, onDelta = () => {}) {
-  const response = await chatRequest(messages, config, fetchImpl, true);
+export async function askModelStream(messages, config, fetchImpl = fetch, onDelta = () => {}, signal) {
+  const response = await chatRequest(messages, config, fetchImpl, true, signal);
   const type = response.headers?.get?.('content-type') || '';
   let reply = '';
   if (type.includes('text/event-stream') && response.body) {
