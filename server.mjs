@@ -104,7 +104,7 @@ export function createAppServer({
     if (req.method === 'GET' && url.pathname === '/') {
       return serveFile(res, 'index.html');
     }
-    if (req.method === 'GET' && ['/app.js', '/style.css'].includes(url.pathname)) {
+    if (req.method === 'GET' && ['/app.js', '/markdown.js', '/style.css'].includes(url.pathname)) {
       return serveFile(res, url.pathname.slice(1));
     }
     if (req.method === 'GET' && url.pathname === '/api/chats') {
