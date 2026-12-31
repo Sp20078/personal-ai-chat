@@ -1,0 +1,11 @@
+{
+  "name": "personal-ai-chat",
+  "version": "1.0.0",
+  "description": "A small personal AI chat app. One Node server keeps your API key and serves a simple chat page.",
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test"
+  },
+  "license": "MIT"
+}
