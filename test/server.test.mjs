@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { askModel, buildPayload, cleanHistory, createAppServer, MAX_HISTORY, parseEnv, readConfig } from '../server.mjs';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { askModel, buildPayload, cleanHistory, createAppServer, createChatStore, MAX_HISTORY, parseEnv, readConfig } from '../server.mjs';
 
 const config = {
   apiKey: 'test-key',
@@ -19,7 +22,9 @@ function fakeFetch(reply, capture = {}) {
 }
 
 async function startApp(appConfig, fetchImpl) {
-  const server = createAppServer({ config: appConfig, fetchImpl });
+  const dir = mkdtempSync(join(tmpdir(), 'aichat-test-'));
+  const server = createAppServer({ config: appConfig, fetchImpl, store: createChatStore(dir) });
+  server.on('close', () => rmSync(dir, { recursive: true, force: true }));
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
   return { server, base };
@@ -125,7 +130,9 @@ test('POST /api/chat sends the history to the model and returns the reply', asyn
     }),
   });
   assert.equal(res.status, 200);
-  assert.deepEqual(await res.json(), { reply: 'Hello back' });
+  const data = await res.json();
+  assert.equal(data.reply, 'Hello back');
+  assert.match(data.chatId, /^c-[a-z0-9-]+$/);
   assert.deepEqual(capture.body.messages.map((m) => m.role), ['system', 'user', 'assistant', 'user']);
 });
 
