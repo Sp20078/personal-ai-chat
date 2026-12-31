@@ -20,11 +20,80 @@ body {
   font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
-.chat {
-  max-width: 760px;
-  min-height: 100dvh;
+.app {
+  max-width: 1040px;
+  height: 100dvh;
   margin: 0 auto;
   padding: 16px;
+  display: flex;
+  gap: 12px;
+}
+
+.sidebar {
+  width: 230px;
+  flex: 0 0 auto;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+}
+
+.new-chat {
+  width: 100%;
+}
+
+.side-title {
+  margin: 6px 0 0;
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.chat-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.chat-item {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  color: var(--ink);
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 0.92rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-item:hover {
+  background: var(--bot);
+}
+
+.chat-item.active {
+  background: var(--mine);
+  color: #fff;
+}
+
+.side-empty {
+  color: var(--muted);
+  font-size: 0.9rem;
+  margin: 4px 0;
+}
+
+.chat {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -112,12 +181,6 @@ button:disabled {
   cursor: default;
 }
 
-.clear {
-  background: transparent;
-  color: var(--muted);
-  padding: 6px 10px;
-}
-
 .error {
   min-height: 1.5em;
   margin: 0;
@@ -130,4 +193,47 @@ button:disabled {
   height: 1px;
   overflow: hidden;
   clip: rect(0 0 0 0);
+}
+
+@media (max-width: 700px) {
+  .app {
+    flex-direction: column;
+    height: auto;
+    min-height: 100dvh;
+  }
+
+  .sidebar {
+    width: auto;
+    flex-direction: row;
+    align-items: center;
+    overflow-x: auto;
+  }
+
+  .new-chat {
+    width: auto;
+    flex: 0 0 auto;
+  }
+
+  .side-title,
+  .side-empty {
+    display: none;
+  }
+
+  .chat-list {
+    flex-direction: row;
+  }
+
+  .chat-item {
+    width: auto;
+    max-width: 160px;
+    border: 1px solid var(--line);
+  }
+
+  .chat {
+    min-height: 70dvh;
+  }
+
+  .messages {
+    min-height: 50dvh;
+  }
 }

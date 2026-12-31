@@ -1,6 +1,6 @@
 # Personal AI chat
 
-A small personal AI chat app. One Node server keeps your API key and serves a simple chat page.
+A small personal AI chat app. One Node server keeps your API key, serves a simple chat page and saves your chats to files.
 
 You need Node.js 20 or newer. The app has no dependencies to install.
 
@@ -26,7 +26,15 @@ The server reads `.env` by itself. The key stays on the server and never goes to
 
 ## Use
 
-Write a message and press Enter, or press Send. The bot answers with your past messages as context. Press "New chat" to clear the talk.
+Write a message and press Enter, or press Send. The bot answers with your past messages as context.
+
+The left panel lists your saved chats, the newest first. Click a chat to open it. Press "New chat" to start a new one. The page opens your newest chat when you load it, so a refresh does not lose your talk.
+
+## Saved chats
+
+The server saves each chat as one JSON file in `data/chats/<id>.json`. The file holds the chat id, the title (the first message, cut to 40 characters), the created and updated times, and all messages. The server writes a new file on the first message and updates it after each answer. If the AI call fails, the chat does not change.
+
+To delete a chat, remove its file from `data/chats`. The `data` folder is not in git.
 
 ## Other AI services
 
@@ -39,12 +47,13 @@ The server calls any service with an OpenAI-compatible chat API. Set these value
 | `AI_MODEL` | The model name | `gpt-4o-mini` |
 | `SYSTEM_PROMPT` | The helper's manner | A friendly personal helper |
 | `PORT` | The local port | `3000` |
+| `CHAT_DATA_DIR` | The folder for saved chats | `data` next to `server.mjs` |
 
 ## Files
 
-- `server.mjs`: the HTTP server and the call to the AI service.
-- `public/index.html`, `public/app.js`, `public/style.css`: the chat page.
-- `test/server.test.mjs`: tests with a fake AI service. They need no key.
+- `server.mjs`: the HTTP server, the chat file store and the call to the AI service.
+- `public/index.html`, `public/app.js`, `public/style.css`: the chat page and the saved chat panel.
+- `test/server.test.mjs`, `test/chats.test.mjs`: tests with a fake AI service. They need no key.
 
 ## Test
 
@@ -54,8 +63,8 @@ npm test
 
 ## Limits
 
-- The server keeps no chat history. Refresh the page and the chat is gone.
-- The server keeps the last 20 messages and sends them with each new message.
+- The server sends the last 20 messages of a chat to the AI. The chat file keeps all messages.
+- The chat list reads every file in `data/chats` each time. This is fine for personal use.
 - The server listens on `127.0.0.1` only. It is for your own computer.
 
 ## License
