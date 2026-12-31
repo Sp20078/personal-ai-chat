@@ -1,3 +1,5 @@
+import { renderMarkdown } from './markdown.js';
+
 const messagesEl = document.querySelector('#messages');
 const formEl = document.querySelector('#form');
 const inputEl = document.querySelector('#input');
@@ -18,7 +20,11 @@ function addBubble(role, text) {
   messagesEl.querySelector('.hint')?.remove();
   const el = document.createElement('div');
   el.className = `bubble ${role}`;
-  el.textContent = text;
+  if (role === 'assistant') {
+    el.innerHTML = renderMarkdown(text);
+  } else {
+    el.textContent = text;
+  }
   messagesEl.appendChild(el);
   messagesEl.scrollTop = messagesEl.scrollHeight;
   return el;
@@ -147,7 +153,7 @@ async function send(text) {
         const msg = JSON.parse(line);
         if (msg.delta) {
           shown += msg.delta;
-          pending.textContent = shown;
+          pending.innerHTML = renderMarkdown(shown);
           messagesEl.scrollTop = messagesEl.scrollHeight;
         } else if (msg.error) {
           throw new Error(msg.error);
@@ -159,7 +165,7 @@ async function send(text) {
     if (!final) {
       throw new Error('The reply stopped early.');
     }
-    pending.textContent = final.reply;
+    pending.innerHTML = renderMarkdown(final.reply);
     history.push({ role: 'assistant', content: final.reply });
     if (final.chatId) {
       chatId = final.chatId;
